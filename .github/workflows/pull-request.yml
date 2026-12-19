@@ -19,7 +19,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        node: ["14.x"]
+        node: ["24.x"]
         os: [ubuntu-latest]
     env:
       CI: 1 # prevents extra Cypress installation progress messages
@@ -129,5 +129,8 @@ jobs:
 
   pr-security-check:
     name: PR Security Check
-    uses: Basis-Theory/public-security-workflows/.github/workflows/pr-check.yml@master
-    secrets: inherit
+    permissions:
+      contents: read
+    uses: Basis-Theory/public-security-workflows/.github/workflows/pr-check.yml@5ed0b93ddbaddc05345ba5e4b66815b6dc68c2ca
+    secrets:
+      SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}

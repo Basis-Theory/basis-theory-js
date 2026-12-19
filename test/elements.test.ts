@@ -223,25 +223,26 @@ describe('Elements', () => {
     describe('with a previously loaded script', () => {
       let addEventListener: jest.Mock<void>;
       let loadCallback: () => void;
-      let errorCallback: (event?: unknown) => void;
+      let errorCallback: (event?: unknown) => Promise<void>;
+      let remove: jest.Mock;
+      let injectScript: jest.Mock;
 
       beforeEach(() => {
+        remove = jest.fn();
+        injectScript = jest.fn(() => ({ addEventListener }));
         jest.mock('../src/elements/script', () => ({
-          findScript: (): unknown => {
-            const script = document.createElement('script');
-
-            return {
-              ...script,
-              addEventListener,
-            };
-          },
+          findScript: (): unknown => ({
+            addEventListener,
+            remove,
+          }),
+          injectScript,
         }));
 
         addEventListener = jest.fn((event: string, callback: () => void) => {
           if (event === 'load') {
             loadCallback = callback;
           } else if (event === 'error') {
-            errorCallback = callback;
+            errorCallback = callback as typeof errorCallback;
           }
         });
 
@@ -270,30 +271,99 @@ describe('Elements', () => {
         expect(await promise).toBeDefined();
       });
 
-      test('should reject when Elements can not load in window', () => {
+      test('should reject when Elements can not load in window', async () => {
         const promise = new BasisTheory().init('', { elements: true });
 
         loadCallback();
-        expect(promise).rejects.toThrow(
-          'Basis Theory Elements did not load properly.'
+        await expect(promise).rejects.toThrow(
+          'Basis Theory Elements did not load properly. Check network tab for more details.'
         );
       });
 
-      test('should reject when Elements throw unknown error', () => {
+      test('should report a script removal failure without leaking its details', async () => {
+        remove.mockImplementation(() => {
+          throw new Error('DOM removal failed');
+        });
         const promise = new BasisTheory().init('', { elements: true });
 
-        errorCallback();
-        expect(promise).rejects.toThrow(
-          'There was an unknown error when loading Basis Theory Elements. Check the console for details.'
+        await errorCallback();
+        await expect(promise).rejects.toThrow(
+          'Unable to load the Elements script. This may be due to network restrictions or browser extensions like ad blockers interfering with script loading. Check browser settings or network connection and try again.'
         );
+        expect(remove).toHaveBeenCalledTimes(1);
+        expect(injectScript).not.toHaveBeenCalled();
       });
 
-      test('should reject when Elements throw error', () => {
+      test('should propagate an error thrown during reinjection', async () => {
         const message = chance.string();
+
+        injectScript.mockImplementation(() => {
+          throw new Error(message);
+        });
         const promise = new BasisTheory().init('', { elements: true });
 
-        errorCallback({ error: new Error(message) });
-        expect(promise).rejects.toThrow(message);
+        await errorCallback({ error: new Error('first load failed') });
+        await expect(promise).rejects.toThrow(message);
+        expect(remove).toHaveBeenCalledTimes(1);
+        expect(injectScript).toHaveBeenCalledTimes(1);
+      });
+
+      test.each([
+        ['non-JSON 503', 'Failed to deliver Elements script from Basis Theory.'],
+        ['unreadable 503', 'Failed to deliver Elements script from Basis Theory.'],
+        ['successful fetch', 'Unable to load the Elements script.'],
+        ['network failure', 'Unable to load the Elements script.'],
+      ])('should diagnose a second script failure with %s', async (scenario, expected) => {
+        const originalFetch = global.fetch;
+        const text = jest.fn();
+        const fetchScript = jest.fn();
+
+        if (scenario === 'unreadable 503') {
+          text.mockRejectedValue(new Error('body unavailable'));
+        } else {
+          text.mockResolvedValue(scenario === 'successful fetch' ? '{}' : 'not available');
+        }
+
+        if (scenario === 'network failure') {
+          fetchScript.mockRejectedValue(new Error('offline'));
+        } else {
+          fetchScript.mockResolvedValue({
+            ok: scenario === 'successful fetch',
+            status: scenario === 'successful fetch' ? 200 : 503,
+            text,
+          });
+        }
+
+        global.fetch = fetchScript;
+
+        try {
+          const promise = new BasisTheory().init('', { elements: true });
+
+          await errorCallback();
+          expect(fetchScript).not.toHaveBeenCalled();
+          await errorCallback();
+          await expect(promise).rejects.toThrow(expected);
+          expect(remove).toHaveBeenCalledTimes(1);
+          expect(injectScript).toHaveBeenCalledTimes(1);
+          expect(fetchScript).toHaveBeenCalledTimes(1);
+          expect(fetchScript).toHaveBeenCalledWith(injectScript.mock.calls[0][0]);
+        } finally {
+          global.fetch = originalFetch;
+        }
+      });
+
+      test('should recover from a script error on the first retry', async () => {
+        const promise = new BasisTheory().init('', { elements: true });
+
+        await errorCallback({ error: new Error('first load failed') });
+        expect(remove).toHaveBeenCalledTimes(1);
+        expect(injectScript).toHaveBeenCalledTimes(1);
+        window.BasisTheoryElements = ({
+          init: jest.fn(),
+        } as unknown) as BasisTheoryElementsInternal;
+
+        loadCallback();
+        expect(await promise).toBeDefined();
       });
     });
 
