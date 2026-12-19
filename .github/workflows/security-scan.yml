@@ -1,0 +1,15 @@
+name: Security Scan
+
+on:
+  schedule:
+    - cron: "0 12 * * 3"
+  workflow_dispatch:
+
+jobs:
+  semgrep:
+    name: Semgrep code and dependency scan
+    permissions:
+      contents: read
+    uses: Basis-Theory/public-security-workflows/.github/workflows/pr-check.yml@5ed0b93ddbaddc05345ba5e4b66815b6dc68c2ca
+    secrets:
+      SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
