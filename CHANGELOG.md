@@ -1,3 +1,10 @@
+## [4.30.4](https://github.com/Basis-Theory/basis-theory-js/compare/v4.30.3...v4.30.4) (2026-12-19)
+
+
+### Bug Fixes
+
+* **TVM-1042:** raise the axios dependency floor ([#482](https://github.com/Basis-Theory/basis-theory-js/issues/482)) ([57dca32](https://github.com/Basis-Theory/basis-theory-js/commit/57dca32c676753d9acb0a01f15014d43f5c7a940))
+
 ## [4.30.3](https://github.com/Basis-Theory/basis-theory-js/compare/v4.30.2...v4.30.3) (2026-11-24)
 
 
